@@ -29,7 +29,7 @@ Goal: a working tool for the pitch in the week of 2026-12-21. Checklist: [07-mvp
       │                              │
       │ reads                        │ calls
       ▼                              ▼
- Store: SQLite + raw JSON files ◄── sources/  (apify.py, openrouter.py)
+ Store: SQLite (laptop) or Neon Postgres (cloud) ◄── sources/  (apify.py, openrouter.py)
                                      each call: retries, cache, cost log, spend cap
 ```
 
@@ -39,7 +39,7 @@ Goal: a working tool for the pitch in the week of 2026-12-21. Checklist: [07-mvp
 | 1 | `load_client` | Reads the client and its 3–5 competitors | – |
 | 2 | `collect_ads` | Active Meta ads per competitor (and the client), up to 30 each | Apify ~$0.006/ad |
 | 3 | `collect_posts` | Last 30 Instagram posts/Reels per account, with comments | Apify ~$0.003/post |
-| 4 | `normalize` | Raw JSON → `ads` and `posts` tables; downloads thumbnails (Meta media links expire) | – |
+| 4 | `normalize` | Raw JSON → `ads` and `posts` tables; downloads thumbnails, shrunk to ≤640 px (Meta media links expire) | – |
 | 5 | `score` | Ads: days running, number of copies. Posts: outlier score | – |
 | 6 | `pick_winners` | Top ~10 ads and ~6 posts | – |
 | 7 | `analyze_winners` | For each winner: hook, angle, offer, format, CTA, why it works | LLM |
@@ -56,8 +56,11 @@ Goal: a working tool for the pitch in the week of 2026-12-21. Checklist: [07-mvp
 Every LLM item carries `source_ids` (ad archive IDs / post shortcodes). The pipeline checks they exist in this run's data and flags or drops items that cite nothing.
 
 ### Data
-- **Raw** (never edited): `data/raw/<provider>/<actor>/<hash>.json`, plus an index table.
-- **Derived** (SQLite): `clients`, `competitors`, `runs`, `ads`, `posts`, `analyses` (LLM JSON per node), `cost_log`.
+- **Where:** one store, `mb/store.py`. SQLite file `data/mb.sqlite` when `DATABASE_URL` is unset (laptop, tests); Postgres when it is set (Neon, used by the cloud app). The same SQL runs on both.
+- **Raw** (never edited): `files` table, key `raw/<provider>/<actor>/<hash>.json` (zlib-compressed), plus the `raw_index` table.
+- **Preview images:** `files` table, key `media/<run_id>/<ad|post>_<id>.jpg`; deleted with their client.
+- **Derived:** `clients`, `competitors`, `runs`, `ads`, `posts`, `analyses` (LLM JSON per node), `cost_log`.
+- **Seed:** `seed/mb.sqlite` is copied into an empty store on first start (once per database), so a fresh cloud app has the existing reports.
 
 ### Inputs for a competitor
 A Facebook page URL, a Meta Ad Library URL **or** a brand name (keyword search, country India, filtered by page name). Our test showed page URLs sometimes return nothing, so all three are allowed. Instagram handle is optional.
@@ -71,7 +74,8 @@ A Facebook page URL, a Meta Ad Library URL **or** a brand name (keyword search, 
 mb/
   config.py
   sources/   apify.py · openrouter.py · budget.py
-  store.py   (SQLite + raw files)
+  store.py   (SQLite or Postgres; rows + files)
+  importer.py (seed / old data folders → store) · images.py (shrink previews)
   pipeline/  nodes.py · graph.py · prompts.py · scoring.py · normalize.py
   report/    render.py (HTML export)
   ui/        app.py (Streamlit)

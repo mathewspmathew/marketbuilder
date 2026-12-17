@@ -8,13 +8,12 @@ from functools import partial
 
 from langgraph.graph import END, START, StateGraph
 
-from mb.config import Settings, get_settings
+from mb.config import Settings, get_settings, open_store
 from mb.pipeline import nodes
 from mb.pipeline.nodes import Deps, State
 from mb.sources.apify import Apify
 from mb.sources.budget import Budget
 from mb.sources.openrouter import OpenRouter
-from mb.store import Store
 
 STEPS = ["load_client", "collect_ads", "collect_posts", "normalize", "score", "pick_winners",
          "analyze_winners", "patterns_and_gaps", "write_ideas", "diff", "save_report"]
@@ -44,15 +43,14 @@ def build_graph(d: Deps):
 def run_report(run_id: int, settings: Settings | None = None, spend_cap_usd: float | None = None) -> None:
     """Run the whole pipeline for an existing run row. Marks the run failed on error."""
     s = settings or get_settings()
-    store = Store(s.db_path)
+    store = open_store(s, seed=False)
     budget = Budget(spend_cap_usd or s.run_spend_cap_usd)
     try:
         d = Deps(
             store=store,
-            apify=Apify(s.apify_token, s.raw_dir, s.freshness_hours),
-            llm=OpenRouter(s.openrouter_api_key, s.llm_model, s.raw_dir),
+            apify=Apify(s.apify_token, store, s.freshness_hours),
+            llm=OpenRouter(s.openrouter_api_key, s.llm_model, store),
             budget=budget,
-            media_dir=s.data_dir / "media",
             now=datetime.now(timezone.utc),
             on_step=lambda step: store.update_run(run_id, step=step),
         )
@@ -70,6 +68,6 @@ def run_report(run_id: int, settings: Settings | None = None, spend_cap_usd: flo
 def start_report(client_id: int, spend_cap_usd: float | None = None) -> int:
     """Create a run and start it in a background thread. Returns the run id."""
     s = get_settings()
-    run_id = Store(s.db_path).start_run(client_id)
+    run_id = open_store(s, seed=False).start_run(client_id)
     threading.Thread(target=run_report, args=(run_id, s, spend_cap_usd), daemon=True).start()
     return run_id

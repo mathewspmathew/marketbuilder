@@ -120,6 +120,12 @@ pillow==13.0.0
     # via streamlit
 protobuf==7.37.0
     # via streamlit
+psycopg==3.3.10
+    # via marketbuilder
+psycopg-binary==3.3.10 ; implementation_name != 'pypy'
+    # via psycopg
+psycopg-pool==3.3.4
+    # via marketbuilder
 pyarrow==26.0.1
     # via streamlit
 pydantic==2.14.4
@@ -176,6 +182,8 @@ typing-extensions==4.16.0
     #   langchain-core
     #   langchain-protocol
     #   langsmith
+    #   psycopg
+    #   psycopg-pool
     #   pydantic
     #   pydantic-core
     #   referencing
@@ -187,6 +195,7 @@ typing-inspection==0.4.5
 tzdata==2026.6
     # via
     #   pandas
+    #   psycopg
     #   python-dateutil
 urllib3==2.8.1
     # via requests

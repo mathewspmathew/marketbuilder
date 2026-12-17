@@ -10,6 +10,8 @@ dependencies = [
     "langgraph>=0.2",
     "streamlit>=1.40",
     "markdown>=3.7",
+    "psycopg[binary]>=3.2",
+    "psycopg-pool>=3.2",
 ]
 
 [dependency-groups]

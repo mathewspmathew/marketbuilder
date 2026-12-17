@@ -4,11 +4,11 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from pathlib import Path
 
 import httpx
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
+from mb.sources.apify import Files
 from mb.sources.budget import Budget
 
 URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -25,11 +25,11 @@ def _retryable(e: BaseException) -> bool:
 
 
 class OpenRouter:
-    def __init__(self, api_key: str, model: str, cache_dir: Path, client: httpx.Client | None = None):
+    def __init__(self, api_key: str, model: str, files: Files, client: httpx.Client | None = None):
         if not api_key:
             raise ValueError("OPENROUTER_API_KEY is missing from .env")
         self.model = model
-        self.cache_dir = cache_dir / "openrouter"
+        self.files = files
         self.http = client or httpx.Client(timeout=300, headers={
             "Authorization": f"Bearer {api_key}",
             "X-Title": "marketbuilder",
@@ -39,9 +39,9 @@ class OpenRouter:
              est_cost_usd: float = 0.15) -> dict:
         """Ask for a JSON object. Cached by (model, prompts). Retries once if the JSON doesn't parse."""
         key = hashlib.sha256(json.dumps([self.model, system, user, max_tokens]).encode()).hexdigest()[:24]
-        path = self.cache_dir / f"{key}.json"
-        if path.exists():
-            return json.loads(path.read_text())["parsed"]
+        path = f"raw/openrouter/{key}.json"
+        if (cached := self.files.get_file(path)) is not None:
+            return json.loads(cached)["parsed"]
 
         messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
         for attempt in range(2):
@@ -64,8 +64,8 @@ class OpenRouter:
                 messages += [{"role": "assistant", "content": text},
                              {"role": "user", "content": "That was not valid JSON. Reply with only the JSON object."}]
 
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({"op": op, "model": self.model, "raw": text, "parsed": parsed}, ensure_ascii=False))
+        self.files.put_file(path, json.dumps({"op": op, "model": self.model, "raw": text, "parsed": parsed},
+                                             ensure_ascii=False).encode())
         return parsed
 
     @retry(retry=retry_if_exception(_retryable), stop=stop_after_attempt(4),

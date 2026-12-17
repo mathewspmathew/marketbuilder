@@ -4,9 +4,7 @@ from __future__ import annotations
 import base64
 import json
 from html import escape
-from pathlib import Path
 
-from mb.config import get_settings
 from mb.store import Store
 
 KIND_LABEL = {"mall": "Shopping mall", "online": "Online seller", "store": "Physical store"}
@@ -27,6 +25,8 @@ def load_report(store: Store, run_id: int) -> dict:
         "patterns": store.get_analysis(run_id, "patterns") or {},
         "ideas": store.get_analysis(run_id, "ideas") or [],
         "diff": store.get_analysis(run_id, "diff") or {},
+        "images": store.get_files([x["thumb_path"] for x in ads + posts
+                                   if x["thumb_path"] and "://" not in x["thumb_path"]]),
     }
 
 
@@ -42,28 +42,13 @@ def url(u: str | None) -> str:
     return escape(u) if u.startswith(("https://", "http://")) else "#"
 
 
-def local_media(path: str, data_dir: Path | None = None) -> Path | None:
-    """The saved preview file for a stored thumb_path, or None. Paths saved on another machine
-    (e.g. a laptop run shipped to the cloud app) are looked up by their part from media/ on."""
-    if "://" in path:
-        return None
-    p = Path(path)
-    if p.is_file():
-        return p
-    if "media" not in p.parts:
-        return None
-    root = (data_dir or get_settings().data_dir).resolve()
-    q = root.joinpath(*p.parts[p.parts.index("media"):]).resolve()
-    return q if q.is_relative_to(root / "media") and q.is_file() else None
-
-
-def _img(path: str | None, cls: str = "thumb") -> str:
+def _img(path: str | None, R: dict, cls: str = "thumb") -> str:
+    """A stored preview (files-table key) is embedded so the page works offline; otherwise the remote URL."""
     if not path:
         return f'<div class="{cls} noimg">no preview</div>'
-    p = local_media(path)
-    if p:
-        data = base64.b64encode(p.read_bytes()).decode()
-        return f'<img class="{cls}" src="data:image/jpeg;base64,{data}" alt="">'
+    data = R.get("images", {}).get(path)
+    if data:
+        return f'<img class="{cls}" src="data:image/jpeg;base64,{base64.b64encode(data).decode()}" alt="">'
     return f'<img class="{cls}" src="{url(path)}" alt="" referrerpolicy="no-referrer">'
 
 
@@ -159,12 +144,12 @@ def _winners(R: dict) -> str:
         kind, _, ident = w["source_id"].partition(":")
         if kind == "ad" and ident in R["ads"]:
             a = R["ads"][ident]
-            img, link = _img(a["thumb_path"]), ad_link(ident)
+            img, link = _img(a["thumb_path"], R), ad_link(ident)
             stats = f'Running <b>{a["days_running"]} days</b> · <b>{a["copies"]}</b> copies · {e(a["format"])}'
             text = a["body"] or a["title"] or ""
         elif kind == "post" and ident in R["posts"]:
             p = R["posts"][ident]
-            img, link = _img(p["thumb_path"]), p["url"]
+            img, link = _img(p["thumb_path"], R), p["url"]
             stats = f'<b>{p["outlier_score"]}×</b> its usual {e(p["metric"])} · {e(p["kind"])}'
             text = p["caption"] or ""
         else:

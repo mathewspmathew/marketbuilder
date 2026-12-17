@@ -12,10 +12,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # let `streamlit r
 
 import streamlit as st
 
-from mb.config import get_settings
+from mb.config import get_settings, open_store
 from mb.pipeline.graph import STEPS, start_report
 from mb.report.render import load_report, render_html
-from mb.store import Store
 
 KINDS = {"online": "Online seller", "store": "Physical store", "mall": "Shopping mall"}
 STEP_LABEL = {
@@ -28,7 +27,7 @@ STEP_LABEL = {
 
 st.set_page_config(page_title="Competitor Ad Intelligence", page_icon="📊", layout="wide")
 settings = get_settings()
-store = Store(settings.db_path)
+store = open_store(settings)
 
 
 def competitor_editor(key: str, rows: list[dict]) -> list[dict]:

@@ -9,12 +9,12 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
 from statistics import median
 from typing import Annotated, Any, Callable, TypedDict
 
 import httpx
 
+from mb.images import shrink
 from mb.pipeline import prompts
 from mb.pipeline.grounding import ground_list, ground_patterns, ground_winners
 from mb.pipeline.normalize import normalize_ad, normalize_post, pick_page_id
@@ -67,7 +67,6 @@ class Deps:
     apify: Apify
     llm: OpenRouter
     budget: Budget
-    media_dir: Path
     now: datetime
     on_step: Callable[[str], None] = lambda step: None
 
@@ -168,18 +167,18 @@ def collect_posts(state: State, d: Deps) -> dict:
 
 # ---- 4. normalize -------------------------------------------------------------------
 
-def _download(url: str | None, dest: Path) -> str | None:
+def _download(url: str | None, key: str, store: Store) -> str | None:
+    """Save a preview (shrunk) under key in the files table. Returns the key, or the URL if it can't be fetched."""
     if not url or not url.startswith("http"):
         return url
-    if dest.exists():
-        return str(dest)
+    if store.has_file(key):
+        return key
     try:
         r = httpx.get(url, timeout=20, follow_redirects=True)
         r.raise_for_status()
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_bytes(r.content)
-        return str(dest)
-    except httpx.HTTPError:
+        store.put_file(key, shrink(r.content))
+        return key
+    except (httpx.HTTPError, OSError):  # OSError: not an image
         return url
 
 
@@ -198,12 +197,11 @@ def normalize(state: State, d: Deps) -> dict:
             if row:
                 posts.setdefault(row["post_id"], row)
 
-    media = d.media_dir / str(run_id)
-    jobs = [(r, media / _media_name("ad", r["ad_id"])) for r in ads.values()]
-    jobs += [(r, media / _media_name("post", r["post_id"])) for r in posts.values()]
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        for (row, dest), path in zip(jobs, pool.map(lambda j: _download(j[0]["thumb_path"], j[1]), jobs)):
-            row["thumb_path"] = path
+    jobs = [(r, f"media/{run_id}/{_media_name('ad', r['ad_id'])}") for r in ads.values()]
+    jobs += [(r, f"media/{run_id}/{_media_name('post', r['post_id'])}") for r in posts.values()]
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for (row, key), saved in zip(jobs, pool.map(lambda j: _download(j[0]["thumb_path"], j[1], d.store), jobs)):
+            row["thumb_path"] = saved
     return {"ads": list(ads.values()), "posts": list(posts.values())}
 
 

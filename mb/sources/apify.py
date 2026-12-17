@@ -7,7 +7,7 @@ import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
+from typing import Protocol
 from urllib.parse import quote_plus
 
 import httpx
@@ -30,6 +30,12 @@ MAX_CONCURRENT_RUNS = 4
 _run_slots = threading.Semaphore(MAX_CONCURRENT_RUNS)
 
 
+class Files(Protocol):
+    """Where raw responses are cached: the store's files table."""
+    def get_file(self, key: str) -> bytes | None: ...
+    def put_file(self, key: str, data: bytes) -> None: ...
+
+
 class ApifyLimitError(RuntimeError):
     """Apify refused to start a run (HTTP 402): usually the monthly usage limit of the plan."""
 
@@ -50,21 +56,21 @@ def _retryable(e: BaseException) -> bool:
 
 
 class Apify:
-    def __init__(self, token: str, raw_dir: Path, freshness_hours: float, client: httpx.Client | None = None):
+    def __init__(self, token: str, files: Files, freshness_hours: float, client: httpx.Client | None = None):
         if not token:
             raise ValueError("APIFY_TOKEN is missing from .env")
-        self.raw_dir = raw_dir / "apify"
+        self.files = files
         self.freshness_s = freshness_hours * 3600
         self.http = client or httpx.Client(timeout=90, headers={"Authorization": f"Bearer {token}"})
 
     # ---- public -----------------------------------------------------------
     def run(self, actor: str, run_input: dict, max_items: int, budget: Budget,
             run_timeout_s: int = 600) -> ApifyResult:
-        path = self._cache_path(actor, run_input)
+        path = self._cache_key(actor, run_input)
         cached = self._read_cache(path)
         if cached is not None:
             items, errors = _split_errors(cached["items"])
-            return ApifyResult(items, errors, True, str(path), 0.0)
+            return ApifyResult(items, errors, True, path, 0.0)
 
         estimate = max_items * PRICE_PER_ITEM.get(actor, 0.01) * 1.2 + 0.01
         cap = budget.require(estimate)
@@ -90,7 +96,7 @@ class Apify:
         budget.add("apify", actor, cost, reserved=cap, items=len(items), run_id=run["id"],
                    charged_events=run.get("chargedEventCounts"))
         self._write_cache(path, actor, run_input, raw_items, run, cost)
-        return ApifyResult(items, errors, False, str(path), cost)
+        return ApifyResult(items, errors, False, path, cost)
 
     # ---- helpers ------------------------------------------------------------
     def _wait(self, run: dict, timeout_s: int) -> dict:
@@ -118,24 +124,24 @@ class Apify:
         r.raise_for_status()
         return r.json()["data"]
 
-    def _cache_path(self, actor: str, run_input: dict) -> Path:
+    def _cache_key(self, actor: str, run_input: dict) -> str:
         key = hashlib.sha256(json.dumps([actor, run_input], sort_keys=True).encode()).hexdigest()[:20]
-        return self.raw_dir / actor.replace("~", "__") / f"{key}.json"
+        return f"raw/apify/{actor.replace('~', '__')}/{key}.json"
 
-    def _read_cache(self, path: Path) -> dict | None:
-        if not path.exists():
+    def _read_cache(self, path: str) -> dict | None:
+        raw = self.files.get_file(path)
+        if raw is None:
             return None
-        data = json.loads(path.read_text())
+        data = json.loads(raw)
         fetched = datetime.fromisoformat(data["meta"]["fetched_at"])
         if (datetime.now(timezone.utc) - fetched).total_seconds() > self.freshness_s:
             return None
         return data
 
-    def _write_cache(self, path: Path, actor: str, run_input: dict, items: list, run: dict, cost: float) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
+    def _write_cache(self, path: str, actor: str, run_input: dict, items: list, run: dict, cost: float) -> None:
         meta = {"actor": actor, "input": run_input, "fetched_at": datetime.now(timezone.utc).isoformat(),
                 "apify_run_id": run["id"], "status": run["status"], "cost_usd": cost}
-        path.write_text(json.dumps({"meta": meta, "items": items}, ensure_ascii=False))
+        self.files.put_file(path, json.dumps({"meta": meta, "items": items}, ensure_ascii=False).encode())
 
 
 def _error_message(resp: httpx.Response) -> str:

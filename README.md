@@ -24,7 +24,6 @@ Also: [open questions](docs/open-questions.md) · [decisions](docs/decisions.md)
 3. `uv run streamlit run mb/ui/app.py` and open http://localhost:8501
 4. Add a client and 3–5 competitors, then **Run & history → Run report** (3–6 minutes, about $1–2).
 
-**Cloud demo data:** a fresh app (e.g. on Streamlit Cloud, whose disk is wiped on restart) copies `seed/` into `data/` on first start. To ship the reports you have locally, refresh it and push:
-`rm -rf seed && mkdir seed && sqlite3 data/mb.sqlite ".backup seed/mb.sqlite" && cp -r data/media data/raw seed/`
+**Cloud database:** set `DATABASE_URL` to a Neon Postgres connection string (in `.env`, or in Streamlit Cloud's secrets) and the app stores clients, reports, preview images and the raw cache there instead of `data/mb.sqlite`. An empty database is filled once from `seed/mb.sqlite`. To refresh the seed from your local data: `sqlite3 data/mb.sqlite "VACUUM INTO 'seed/mb.sqlite.new'" && mv seed/mb.sqlite.new seed/mb.sqlite`. To copy a SQLite store into the database by hand: `uv run python -m mb.importer seed/mb.sqlite`.
 
-Tests: `uv run pytest`
+Tests: `uv run pytest` (add `TEST_DATABASE_URL=postgresql://...` to also run the store tests on Postgres)
