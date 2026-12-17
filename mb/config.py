@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import os
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
+SEED_DIR = ROOT / "seed"  # reports bundled with the repo so a fresh (cloud) app starts with them
 load_dotenv(ROOT / ".env")
 
 
@@ -32,6 +34,8 @@ class Settings:
 def get_settings() -> Settings:
     data_dir = Path(os.getenv("MB_DATA_DIR", ROOT / "data"))
     data_dir.mkdir(parents=True, exist_ok=True)
+    if not (data_dir / "mb.sqlite").exists() and (SEED_DIR / "mb.sqlite").exists():
+        shutil.copytree(SEED_DIR, data_dir, dirs_exist_ok=True)
     return Settings(
         apify_token=os.getenv("APIFY_TOKEN", ""),
         openrouter_api_key=os.getenv("OPENROUTER_API_KEY", ""),

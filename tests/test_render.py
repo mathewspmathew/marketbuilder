@@ -21,3 +21,14 @@ def test_report_escapes_scraped_text_and_blocks_bad_links():
     assert "<script>" not in html
     assert "javascript:" not in html
     assert "facebook.com/ads/library/?id=1" in html  # citations become links
+
+
+def test_media_saved_on_another_machine_is_found_under_this_data_dir(tmp_path):
+    from mb.report.render import local_media
+
+    (tmp_path / "media" / "1").mkdir(parents=True)
+    (tmp_path / "media" / "1" / "ad_9.jpg").write_bytes(b"jpg")
+    assert local_media("/home/someone/else/data/media/1/ad_9.jpg", tmp_path) == tmp_path / "media" / "1" / "ad_9.jpg"
+    assert local_media("/x/media/1/missing.jpg", tmp_path) is None
+    assert local_media("/x/media/../../etc/passwd", tmp_path) is None
+    assert local_media("https://cdn.example.com/media/1/ad_9.jpg", tmp_path) is None

@@ -6,6 +6,7 @@ import json
 from html import escape
 from pathlib import Path
 
+from mb.config import get_settings
 from mb.store import Store
 
 KIND_LABEL = {"mall": "Shopping mall", "online": "Online seller", "store": "Physical store"}
@@ -41,11 +42,26 @@ def url(u: str | None) -> str:
     return escape(u) if u.startswith(("https://", "http://")) else "#"
 
 
+def local_media(path: str, data_dir: Path | None = None) -> Path | None:
+    """The saved preview file for a stored thumb_path, or None. Paths saved on another machine
+    (e.g. a laptop run shipped to the cloud app) are looked up by their part from media/ on."""
+    if "://" in path:
+        return None
+    p = Path(path)
+    if p.is_file():
+        return p
+    if "media" not in p.parts:
+        return None
+    root = (data_dir or get_settings().data_dir).resolve()
+    q = root.joinpath(*p.parts[p.parts.index("media"):]).resolve()
+    return q if q.is_relative_to(root / "media") and q.is_file() else None
+
+
 def _img(path: str | None, cls: str = "thumb") -> str:
     if not path:
         return f'<div class="{cls} noimg">no preview</div>'
-    p = Path(path)
-    if p.exists():
+    p = local_media(path)
+    if p:
         data = base64.b64encode(p.read_bytes()).decode()
         return f'<img class="{cls}" src="data:image/jpeg;base64,{data}" alt="">'
     return f'<img class="{cls}" src="{url(path)}" alt="" referrerpolicy="no-referrer">'

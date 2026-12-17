@@ -24,4 +24,7 @@ Also: [open questions](docs/open-questions.md) · [decisions](docs/decisions.md)
 3. `uv run streamlit run mb/ui/app.py` and open http://localhost:8501
 4. Add a client and 3–5 competitors, then **Run & history → Run report** (3–6 minutes, about $1–2).
 
+**Cloud demo data:** a fresh app (e.g. on Streamlit Cloud, whose disk is wiped on restart) copies `seed/` into `data/` on first start. To ship the reports you have locally, refresh it and push:
+`rm -rf seed && mkdir seed && sqlite3 data/mb.sqlite ".backup seed/mb.sqlite" && cp -r data/media data/raw seed/`
+
 Tests: `uv run pytest`
