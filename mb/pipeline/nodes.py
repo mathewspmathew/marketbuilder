@@ -169,8 +169,8 @@ def collect_posts(state: State, d: Deps) -> dict:
 
 def _download(url: str | None, key: str, store: Store) -> str | None:
     """Save a preview (shrunk) under key in the files table. Returns the key, or the URL if it can't be fetched."""
-    if not url or not url.startswith("http"):
-        return url
+    if not url or not url.startswith(("https://", "http://")):
+        return None  # scraped value that isn't a link: never keep it (it could name another stored file)
     if store.has_file(key):
         return key
     try:

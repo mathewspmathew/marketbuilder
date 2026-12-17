@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import re
 import json
 from html import escape
 
@@ -25,8 +26,7 @@ def load_report(store: Store, run_id: int) -> dict:
         "patterns": store.get_analysis(run_id, "patterns") or {},
         "ideas": store.get_analysis(run_id, "ideas") or [],
         "diff": store.get_analysis(run_id, "diff") or {},
-        "images": store.get_files([x["thumb_path"] for x in ads + posts
-                                   if x["thumb_path"] and "://" not in x["thumb_path"]]),
+        "images": store.get_files([x["thumb_path"] for x in ads + posts if is_preview_key(x["thumb_path"], run_id)]),
     }
 
 
@@ -40,6 +40,11 @@ def url(u: str | None) -> str:
     """Only http(s) links reach the page; anything else (e.g. javascript:) becomes '#'."""
     u = (u or "").strip()
     return escape(u) if u.startswith(("https://", "http://")) else "#"
+
+
+def is_preview_key(path: str | None, run_id: int) -> bool:
+    """Only this run's preview images may be embedded, never any other stored file."""
+    return bool(path and re.fullmatch(rf"media/{int(run_id)}/[A-Za-z0-9_-]+\.jpg", path))
 
 
 def _img(path: str | None, R: dict, cls: str = "thumb") -> str:

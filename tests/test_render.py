@@ -31,3 +31,20 @@ def test_stored_previews_are_embedded_and_missing_ones_fall_back_to_the_link():
     assert "data:image/jpeg;base64,anBn" in _img("media/1/ad_9.jpg", R)
     assert 'src="https://cdn.example.com/x.jpg"' in _img("https://cdn.example.com/x.jpg", R)
     assert 'src="#"' in _img("media/1/missing.jpg", R)  # never read from disk
+
+
+def test_only_this_runs_preview_keys_are_embedded():
+    from mb.report.render import is_preview_key
+
+    assert is_preview_key("media/7/ad_123.jpg", 7)
+    assert not is_preview_key("media/8/ad_123.jpg", 7)
+    assert not is_preview_key("raw/openrouter/abc.json", 7)
+    assert not is_preview_key("media/7/../../raw/x.jpg", 7)
+    assert not is_preview_key(None, 7)
+
+
+def test_scraped_thumbnail_that_is_not_a_link_is_dropped():
+    from mb.pipeline.nodes import _download
+
+    assert _download("raw/openrouter/abc.json", "media/1/ad_1.jpg", store=None) is None
+    assert _download(None, "media/1/ad_1.jpg", store=None) is None
