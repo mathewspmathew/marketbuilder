@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import operator
+import re
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -45,6 +47,18 @@ class State(TypedDict, total=False):
     ideas: list[dict]
     diff: dict
     warnings: Annotated[list[str], operator.add]
+
+
+_SAFE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def _media_name(kind: str, item_id: Any) -> str:
+    """File name for a scraped item's preview. IDs come from scraped data, so anything that is not a plain
+    ID gets hashed: it can never point outside the media folder."""
+    sid = str(item_id)
+    if not _SAFE_ID.fullmatch(sid):
+        sid = hashlib.sha256(sid.encode()).hexdigest()[:24]
+    return f"{kind}_{sid}.jpg"
 
 
 @dataclass
@@ -185,8 +199,8 @@ def normalize(state: State, d: Deps) -> dict:
                 posts.setdefault(row["post_id"], row)
 
     media = d.media_dir / str(run_id)
-    jobs = [(r, media / f"ad_{r['ad_id']}.jpg") for r in ads.values()]
-    jobs += [(r, media / f"post_{r['post_id']}.jpg") for r in posts.values()]
+    jobs = [(r, media / _media_name("ad", r["ad_id"])) for r in ads.values()]
+    jobs += [(r, media / _media_name("post", r["post_id"])) for r in posts.values()]
     with ThreadPoolExecutor(max_workers=8) as pool:
         for (row, dest), path in zip(jobs, pool.map(lambda j: _download(j[0]["thumb_path"], j[1]), jobs)):
             row["thumb_path"] = path
